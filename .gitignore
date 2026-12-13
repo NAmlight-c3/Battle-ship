@@ -1,0 +1,9 @@
+.dart_tool/
+build/
+android/
+.flutter-plugins*
+.metadata
+*.iml
+*.p12
+*.jks
+*.apk

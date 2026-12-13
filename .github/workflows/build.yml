@@ -1,0 +1,79 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency: build-apk
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+      KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v5
+
+      - name: Check signing secrets
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::ยังไม่ได้ใส่ Secrets KEYSTORE_BASE64 และ KEYSTORE_PASSWORD (ดู README)"
+            exit 1
+          fi
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: "3.44.0"
+
+      - name: Read version
+        run: |
+          echo "VERSION=$(sed -n 's/^version: *\([0-9.]*\).*/\1/p' pubspec.yaml)" >> "$GITHUB_ENV"
+
+      - name: Create Android project
+        run: |
+          flutter create --platforms=android --org com.namlight --project-name battle_ship .
+          rm -rf test
+          python3 tool/configure_android.py
+          flutter pub get
+
+      - name: Build
+        run: |
+          flutter build apk --release \
+            --build-name="$VERSION" --build-number="$GITHUB_RUN_NUMBER" \
+            --dart-define=APP_VERSION="$VERSION"
+
+      - name: Sign
+        run: |
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          APKSIGNER=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" sign --ks "$RUNNER_TEMP/release.p12" --ks-type PKCS12 \
+            --ks-key-alias battleship --ks-pass env:KEYSTORE_PASSWORD \
+            --out "battle-ship-$VERSION.apk" build/app/outputs/flutter-apk/app-release.apk
+          rm "$RUNNER_TEMP/release.p12"
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: battle-ship-apk
+          path: battle-ship-*.apk
+
+      - name: Release (only for a new version number)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "v$VERSION is already released: raise the version in pubspec.yaml to publish an update"
+          else
+            gh release create "v$VERSION" "battle-ship-$VERSION.apk" \
+              --target "$GITHUB_SHA" --title "ศึกเรือรบ $VERSION" --generate-notes
+          fi

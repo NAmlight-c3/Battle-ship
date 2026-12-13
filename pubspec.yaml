@@ -1,0 +1,22 @@
+name: battle_ship
+description: ศึกเรือรบ - Android app
+publish_to: none
+# ออกเวอร์ชันใหม่: เพิ่มเลขตรงนี้ (เช่น 1.0.1) แล้ว push ขึ้น main
+version: 1.0.0
+
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+
+dependencies:
+  flutter:
+    sdk: flutter
+  webview_flutter: ^4.13.0
+  webview_flutter_android: ^4.10.0
+  file_picker: ^13.6.0
+  flutter_tts: ^4.2.5
+  url_launcher: ^6.3.0
+
+flutter:
+  uses-material-design: true
+  assets:
+    - assets/game/
