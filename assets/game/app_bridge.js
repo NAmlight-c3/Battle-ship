@@ -101,6 +101,45 @@
     }
   }).observe(document.documentElement, { childList: true, subtree: true });
 
+  /* --- launch curtain: the app stays black until the lobby has really finished loading --- */
+  let busy = 0;   // database work still running (backgrounds, songs and characters are read from it)
+  const track = (target, events) => {
+    let open = true; busy++;
+    events.forEach(name => target.addEventListener(name, () => { if (open) { open = false; busy--; } }));
+  };
+  const openDb = IDBFactory.prototype.open;
+  IDBFactory.prototype.open = function (...args) { const rq = openDb.apply(this, args); track(rq, ['success', 'error']); return rq; };
+  const startTx = IDBDatabase.prototype.transaction;
+  IDBDatabase.prototype.transaction = function (...args) { const t = startTx.apply(this, args); track(t, ['complete', 'abort']); return t; };
+
+  const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+  const videoReady = () => {
+    const v = document.getElementById('lbVid');
+    return !v || v.hidden || !v.getAttribute('src') || !!v.error || (v.readyState >= 3 && (v.paused || v.currentTime > 0));
+  };
+  const pictures = () => {
+    const list = [...document.images].filter(i => i.getAttribute('src'));
+    for (const el of document.querySelectorAll('#lbImg, #lbNow i')) {
+      const m = /url\("?(.*?)"?\)/.exec(el.style.backgroundImage);
+      if (m) { const i = new Image(); i.src = m[1]; list.push(i); }
+    }
+    return Promise.all(list.map(i => i.decode().catch(() => { /* a broken picture must not hold the screen */ })));
+  };
+  window.addEventListener('load', async () => {
+    const started = Date.now();
+    let quietSince = 0;
+    while (Date.now() - started < 15000) {
+      if (busy === 0 && videoReady()) {
+        quietSince = quietSince || Date.now();
+        if (Date.now() - quietSince >= 400) break;
+      } else quietSince = 0;
+      await sleep(50);
+    }
+    await Promise.race([Promise.all([document.fonts.ready, pictures()]), sleep(5000)]);
+    await sleep(100);   // let the last picture reach the screen
+    send({ type: 'ready' });
+  });
+
   /* --- app lifecycle and reload --- */
   window.__appAway = away => { if (typeof awayMode === 'function') awayMode(away); };
   window.__appReload = () => send({ type: 'reload' });

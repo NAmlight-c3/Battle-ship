@@ -38,6 +38,10 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   final FlutterTts _tts = FlutterTts();
   final Map<int, ({String name, BytesBuilder bytes})> _saves = {};
   int _ttsId = 0;
+  bool _ready = false; // the game has finished loading, the black curtain may fade away
+  bool _curtainGone = false;
+  bool _updateChecked = false;
+  Timer? _curtainTimeout;
 
   @override
   void initState() {
@@ -51,13 +55,14 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _curtainTimeout?.cancel();
     _tts.stop();
     super.dispose();
   }
 
   Future<void> _start() async {
     await _web.setJavaScriptMode(JavaScriptMode.unrestricted);
-    await _web.setBackgroundColor(const Color(0xFF07141B));
+    await _web.setBackgroundColor(Colors.black);
     await _web.enableZoom(false);
     await _web.addJavaScriptChannel('BattleApp', onMessageReceived: _onMessage);
     await _web.setNavigationDelegate(NavigationDelegate(
@@ -76,10 +81,28 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
     }
 
     await _loadGame();
-    unawaited(_checkUpdate());
+  }
+
+  void _reveal() {
+    _curtainTimeout?.cancel();
+    if (!mounted || _ready) return;
+    setState(() => _ready = true);
+    // ask about updates only once the game is visible
+    if (!_updateChecked) {
+      _updateChecked = true;
+      unawaited(_checkUpdate());
+    }
   }
 
   Future<void> _loadGame() async {
+    setState(() {
+      _ready = false;
+      _curtainGone = false;
+    });
+    // never stay black for ever, even if the game fails to report
+    _curtainTimeout?.cancel();
+    _curtainTimeout = Timer(const Duration(seconds: 25), _reveal);
+
     final game = await rootBundle.loadString('assets/game/index.html');
     final bridge = await rootBundle.loadString('assets/game/app_bridge.js');
     const marker = '<meta charset="utf-8">';
@@ -108,6 +131,8 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
   Future<void> _onMessage(JavaScriptMessage message) async {
     final m = jsonDecode(message.message) as Map<String, dynamic>;
     switch (m['type']) {
+      case 'ready':
+        _reveal();
       case 'tts':
         await _speak(m);
       case 'ttsStop':
@@ -211,8 +236,22 @@ class _GamePageState extends State<GamePage> with WidgetsBindingObserver {
         if (!didPop) _confirmExit();
       },
       child: Scaffold(
-        backgroundColor: const Color(0xFF07141B),
-        body: WebViewWidget(controller: _web),
+        backgroundColor: Colors.black,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            WebViewWidget(controller: _web),
+            if (!_curtainGone)
+              AnimatedOpacity(
+                opacity: _ready ? 0 : 1,
+                duration: const Duration(milliseconds: 450),
+                onEnd: () {
+                  if (_ready) setState(() => _curtainGone = true);
+                },
+                child: const ColoredBox(color: Colors.black),
+              ),
+          ],
+        ),
       ),
     );
   }
