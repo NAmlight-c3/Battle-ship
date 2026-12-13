@@ -59,6 +59,48 @@
     return click.call(this);
   };
 
+  /* --- video backgrounds: a WebView paints a grey "play" picture until a video has a frame to show --- */
+  const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+  const frames = new Map();   // video address -> promise of its still picture
+  let queue = Promise.resolve();   // one at a time: phones only have a few video decoders
+  const grabFrame = src => new Promise(resolve => {
+    const v = document.createElement('video');
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      let still = null;
+      if (v.readyState >= 2 && v.videoWidth) {
+        const c = document.createElement('canvas');
+        c.width = Math.min(480, v.videoWidth); c.height = Math.round(v.videoHeight * c.width / v.videoWidth);
+        c.getContext('2d').drawImage(v, 0, 0, c.width, c.height);
+        still = c.toDataURL('image/jpeg', 0.8);
+      }
+      v.pause(); v.removeAttribute('src'); v.load();
+      resolve(still);
+    };
+    const timer = setTimeout(finish, 8000);
+    v.muted = true; v.playsInline = true; v.preload = 'auto';
+    v.ontimeupdate = () => { if (v.currentTime > 0.3) finish(); };
+    v.onended = finish; v.onerror = finish;
+    v.src = src;
+    v.play().catch(() => { /* the timeout still ends the wait */ });
+  });
+  const dress = v => {
+    if (v.poster) return;
+    v.poster = BLANK;
+    const src = v.getAttribute('src');
+    if (v.id === 'lbVid' || !src || !src.startsWith('blob:')) return;
+    if (!frames.has(src)) { queue = queue.then(() => grabFrame(src)); frames.set(src, queue); }
+    frames.get(src).then(still => { if (still) v.poster = still; else frames.delete(src); });
+  };
+  new MutationObserver(changes => {
+    for (const change of changes) for (const n of change.addedNodes) {
+      if (n.nodeName === 'VIDEO') dress(n);
+      else if (n.querySelectorAll) n.querySelectorAll('video').forEach(dress);
+    }
+  }).observe(document.documentElement, { childList: true, subtree: true });
+
   /* --- app lifecycle and reload --- */
   window.__appAway = away => { if (typeof awayMode === 'function') awayMode(away); };
   window.__appReload = () => send({ type: 'reload' });

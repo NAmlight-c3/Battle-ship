@@ -2,7 +2,7 @@ name: battle_ship
 description: ศึกเรือรบ - Android app
 publish_to: none
 # ออกเวอร์ชันใหม่: เพิ่มเลขตรงนี้ (เช่น 1.0.1) แล้ว push ขึ้น main
-version: 1.0.0
+version: 1.0.1
 
 environment:
   sdk: ">=3.10.0 <4.0.0"
