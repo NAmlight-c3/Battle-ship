@@ -105,8 +105,17 @@
   window.__appAway = away => { if (typeof awayMode === 'function') awayMode(away); };
   window.__appReload = () => send({ type: 'reload' });
 
-  /* the app is already full screen, and its own page address cannot be opened from a QR code */
   const css = document.createElement('style');
-  css.textContent = '#qrBox,#rowFs{display:none!important}';
+  css.textContent = [
+    /* the app is already full screen, and its own page address cannot be opened from a QR code */
+    '#qrBox,#rowFs{display:none!important}',
+    /* popups: two stacked glass blurs stall a phone WebView (blurred screen first, window jumps in later), so no blur here */
+    '.lbp,.panel,#sum,.lbp-in,.panel-in,.sum-in{-webkit-backdrop-filter:none!important;backdrop-filter:none!important}',
+    '.lbp,.panel{background:rgba(var(--deep-rgb),.64)!important}',
+    '.lbp-in,.panel-in,.sum-in{background:rgba(var(--glass-rgb),.94)!important}',
+    /* and a short rise + fade that only moves and fades, instead of the big springy zoom */
+    '@keyframes appOpen{from{opacity:0;transform:translate3d(0,14px,0)}to{opacity:1;transform:none}}',
+    '.lbp-in.pop,.panel:not([hidden]) .panel-in,.sum-in{animation:appOpen .22s cubic-bezier(.2,.8,.2,1)!important}'
+  ].join('');
   document.head.appendChild(css);
 })();
